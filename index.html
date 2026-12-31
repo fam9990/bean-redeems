@@ -1,0 +1,60 @@
+<!doctype html><html><head><meta charset=utf-8><title>Bean Redeems</title>
+<style>body{margin:0;background:transparent;overflow:hidden;font-family:Arial,sans-serif}
+#pop{position:fixed;inset:0;display:flex;align-items:center;justify-content:center;opacity:0;transition:opacity .25s;pointer-events:none}
+#pop.show{opacity:1}
+video{max-width:92vw;max-height:92vh}
+</style></head><body>
+<div id=pop><video id=vid playsinline></video></div>
+<script>
+// Exact Twitch reward titles (created 2026-12-31, 100 points each) -> clip file
+const REDEEMS={
+ "snake":"clips/snake.mp4",
+ "chickens":"clips/chickens.mp4",
+ "grab":"clips/grab.mp4",
+ "champion":"clips/champion.mp4",
+ "doo wah":"clips/doowah.mp4",
+ "morty":"clips/morty.mp4",
+ "gotcha":"clips/gotcha.mp4",
+ "shaggy":"clips/shaggy.mp4",
+ "corn":"clips/corn.mp4",
+ "jiggle":"clips/jiggle.mp4",
+ "dr pepper":"clips/drpepper.mp4"
+};
+// Map by Twitch reward ID too, filled in after first live test if needed
+const BY_ID={};
+let busy=false,queue=[];
+function play(file){queue.push(file);next()}
+function next(){if(busy||!queue.length)return;busy=true;const f=queue.shift();
+ vid.src=f;vid.style.display='block';pop.classList.add('show');
+ const done=()=>{vid.removeEventListener('ended',done);pop.classList.remove('show');vid.pause();vid.removeAttribute('src');vid.load();busy=false;setTimeout(next,350)};
+ vid.addEventListener('ended',done);
+ vid.play().catch(()=>{done()});
+ // safety: never stay stuck longer than 25s
+ setTimeout(()=>{if(busy&&vid.src&&vid.src.includes(f))done()},25000);
+}
+function playByName(name){const f=REDEEMS[(name||'').trim().toLowerCase()];if(f)play(f);return !!f}
+// Test in a browser / Lightstream preview: ?test=snake (or any reward name)
+const t=new URLSearchParams(location.search).get('test');
+if(t){window.addEventListener('load',()=>setTimeout(()=>playByName(decodeURIComponent(t)),600))}
+// Twitch chat, read-only anonymous. Redeems arrive with a custom-reward-id tag;
+// the reward name is read from the tags / system message when Twitch sends it.
+function connect(){const ws=new WebSocket('wss://irc-ws.chat.twitch.tv:443');
+ ws.onopen=()=>{ws.send('CAP REQ :twitch.tv/tags twitch.tv/commands');ws.send('NICK justinfan12345');ws.send('JOIN #ajea_bean')};
+ ws.onmessage=e=>{const lines=e.data.split('\r\n');
+  for(const line of lines){
+   if(line.startsWith('PING')){ws.send('PONG :tmi.twitch.tv');continue}
+   if(!line.includes('custom-reward-id'))continue;
+   const id=(line.match(/custom-reward-id=([^; ]+)/)||[])[1]||'';
+   if(id&&BY_ID[id]){play(BY_ID[id]);continue}
+   const raw=(line.match(/msg-param-reward-name=([^;]+)/)||line.match(/system-msg=([^;]+)/)||[])[1]||'';
+   const name=decodeURIComponent(raw.replace(/\\s/g,' '));
+   if(!playByName(name)){
+     // Last resort: match any known reward name appearing anywhere in the raw line
+     const low=decodeURIComponent(line).toLowerCase();
+     for(const k in REDEEMS){if(low.includes(k)){play(REDEEMS[k]);break}}
+   }
+  }};
+ ws.onclose=()=>setTimeout(connect,5000);
+ ws.onerror=()=>{try{ws.close()}catch(_){}}}
+connect();
+</script></body></html>
